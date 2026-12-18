@@ -147,6 +147,25 @@ td.note{color:var(--muted);max-width:340px;overflow-wrap:anywhere}
 @media (prefers-reduced-motion:no-preference){.btn{transition:border-color .15s}}
 </style>
 <style>html{color-scheme:light dark}
+.lnk{background:none;border:0;padding:0;font:inherit;font-weight:500;color:var(--accent);cursor:pointer;text-align:left}
+.lnk:hover{text-decoration:underline}
+.cell[data-day]{cursor:pointer}
+.cell[data-day]:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.dcard{max-width:1000px;margin:0 auto;background:var(--surface);color:var(--ink);border-radius:14px;padding:22px;border:1px solid var(--line)}
+.dtop{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap;margin-bottom:14px}
+.dtop h2{font-family:var(--font-display);font-size:20px;font-weight:600;margin:0}
+.dpnl{font-family:var(--font-display);font-weight:700;font-size:44px;letter-spacing:-.02em;line-height:1.1;margin:4px 0 12px;font-variant-numeric:tabular-nums}
+.dmeta{display:flex;gap:10px 28px;flex-wrap:wrap;margin-bottom:6px}
+.dmeta div{min-width:0}
+.dmeta .l{color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:.06em}
+.dmeta .v{font-family:var(--font-display);font-size:18px;font-weight:600}
+.dh{font-family:var(--font-display);font-size:14px;font-weight:600;margin:20px 0 8px}
+.dnote{white-space:pre-wrap;overflow-wrap:anywhere;font-size:15px;line-height:1.6}
+.dnote.none,.dnoshot{color:var(--muted);font-size:14px}
+.dcard img{display:block;width:100%;height:auto;border-radius:8px;border:1px solid var(--line);margin-bottom:12px}
+.dnav{display:flex;gap:8px;align-items:center}
+.lb .dcard .btn{background:var(--surface);color:var(--ink)}
+@media (max-width:520px){.dcard{padding:16px}.dpnl{font-size:36px}}
 .thumbs{display:flex;gap:8px;flex-wrap:wrap}
 .thumbs:empty{display:none}
 .th{position:relative;width:64px;height:64px;border-radius:6px;overflow:hidden;border:1px solid var(--line)}
@@ -254,6 +273,7 @@ var claude=(function(){
 </script><script>
 (function(){
   var days = [];            // sorted ascending by date
+  window.__tjDays=function(){return days;};
   var loaded = false, dbRef = null, canWrite = true;
   var viewMonth = null;     // 'YYYY-MM'
   var armedDelete = null;
@@ -421,7 +441,7 @@ var claude=(function(){
         var rec=byDate[key];
         if(!rec){ cal.appendChild(el('div',{class:'cell'},[el('div',{class:'d',text:String(d)})])); return; }
         tot+=rec.pnl; cnt++;
-        var c=el('div',{class:'cell '+(rec.pnl>0?'win':rec.pnl<0?'loss':''),style:'--i:'+(Math.abs(rec.pnl)/maxAbs).toFixed(3),title:fmtDate(key)+': '+smoney(rec.pnl)+(rec.tilt?' (tilt)':'')},[
+        var c=el('div',{class:'cell '+(rec.pnl>0?'win':rec.pnl<0?'loss':''),'data-day':key,role:'button',tabindex:'0',style:'--i:'+(Math.abs(rec.pnl)/maxAbs).toFixed(3),title:fmtDate(key)+': '+smoney(rec.pnl)+(rec.tilt?' (tilt)':'')},[
           el('div',{class:'d',text:String(d)}),
           el('div',{class:'p num',text:smoney(Math.round(rec.pnl))})]);
         if(rec.tilt) c.appendChild(el('span',{class:'tag',text:'TILT'}));
@@ -454,7 +474,7 @@ var claude=(function(){
       if(!canWrite) del.hidden=true;
       var res = d.pnl>0?el('span',{class:'pill w',text:'Win'}):d.pnl<0?el('span',{class:'pill l',text:'Loss'}):el('span',{class:'pill b',text:'Breakeven'});
       body.appendChild(el('tr',{},[
-        el('td',{text:fmtDate(d.date),style:'white-space:nowrap'}),
+        el('td',{style:'white-space:nowrap'},[el('button',{class:'lnk',type:'button','data-day':d.date,text:fmtDate(d.date)})]),
         el('td',{class:'n r '+cls(d.pnl),text:smoney(d.pnl)}),
         el('td',{},[res]),
         el('td',{class:'r num',text:typeof d.rr==='number'?d.rr.toFixed(2):'—'}),
@@ -529,7 +549,8 @@ var claude=(function(){
       .then(function(){ $('fSave').disabled=!canWrite; });
   });
   $('log').addEventListener('click',function(e){
-    var sb=e.target.closest('[data-shots]'); if(sb){ window.__tjOpenShots(sb.getAttribute('data-shots')); return; }
+    var sb=e.target.closest('[data-shots]'); if(sb){ window.__tjOpenDay(sb.getAttribute('data-shots')); return; }
+    var db0=e.target.closest('[data-day]'); if(db0){ window.__tjOpenDay(db0.getAttribute('data-day')); return; }
     var b=e.target.closest('[data-del]'); if(!b||!dbRef||!canWrite) return;
     var k=b.getAttribute('data-del');
     if(armedDelete!==k){ armedDelete=k; renderLog(); return; }
@@ -570,19 +591,49 @@ var claude=(function(){
   document.getElementById('fShot').addEventListener('change',function(e){ addFiles(e.target.files); });
   document.addEventListener('paste',function(e){ var items=(e.clipboardData&&e.clipboardData.files)||[]; if(items.length){ addFiles(items); say('Screenshot pasted.'); } });
 
-  /* viewer */
-  var lb=null;
-  function close(){ if(lb){ lb.remove(); lb=null; document.removeEventListener('keydown',onKey); } }
-  function onKey(e){ if(e.key==='Escape') close(); }
-  window.__tjOpenShots=function(date){
-    S.get(date).then(function(arr){
-      close(); lb=document.createElement('div'); lb.className='lb'; lb.setAttribute('role','dialog'); lb.setAttribute('aria-label','Screenshots for '+date);
-      var bar=document.createElement('div'); bar.className='bar'; var t=document.createElement('span'); t.textContent=date+' · '+arr.length+' screenshot'+(arr.length===1?'':'s'); var cb=document.createElement('button'); cb.className='btn'; cb.type='button'; cb.textContent='Close'; cb.onclick=close; bar.appendChild(t); bar.appendChild(cb); lb.appendChild(bar);
-      arr.forEach(function(u,i){ var im=new Image(); im.src=u; im.alt='Trade screenshot '+(i+1); lb.appendChild(im); });
-      lb.addEventListener('click',function(e){ if(e.target===lb) close(); });
-      document.body.appendChild(lb); document.addEventListener('keydown',onKey); cb.focus();
-    }).catch(function(){ say('Could not open the screenshots.',true); });
+  /* day detail */
+  var lb=null, cur=null;
+  function close(){ if(lb){ lb.remove(); lb=null; cur=null; document.removeEventListener('keydown',onKey); } }
+  function step(n){ var all=window.__tjDays(), i=all.map(function(d){return d.date}).indexOf(cur); var j=i+n; if(i>=0&&j>=0&&j<all.length) window.__tjOpenDay(all[j].date); }
+  function onKey(e){ if(e.key==='Escape') close(); else if(e.key==='ArrowLeft') step(-1); else if(e.key==='ArrowRight') step(1); }
+  function mk(tag,cls,text){ var e=document.createElement(tag); if(cls) e.className=cls; if(text!=null) e.textContent=text; return e; }
+  function money(n){ return (n<0?'-':n>0?'+':'')+'$'+Math.abs(n).toLocaleString('en-US',{minimumFractionDigits:0,maximumFractionDigits:2}); }
+  window.__tjOpenDay=function(date){
+    var all=window.__tjDays(), d=all.filter(function(x){return x.date===date})[0]; if(!d) return;
+    var p=date.split('-'), dt=new Date(+p[0],+p[1]-1,+p[2]).toLocaleDateString('en-US',{weekday:'long',month:'long',day:'numeric',year:'numeric'});
+    var idx=all.indexOf(d), had=!!lb;
+    close(); cur=date;
+    lb=mk('div','lb'); lb.setAttribute('role','dialog'); lb.setAttribute('aria-label','Trading day '+date);
+    var card=mk('div','dcard'); lb.appendChild(card);
+    var top=mk('div','dtop'); top.appendChild(mk('h2',null,dt));
+    var nav=mk('div','dnav');
+    var pv=mk('button','btn','‹ Older'), nx=mk('button','btn','Newer ›'), cb=mk('button','btn','Close');
+    [pv,nx,cb].forEach(function(b){b.type='button'});
+    pv.disabled=idx<=0; nx.disabled=idx>=all.length-1;
+    pv.onclick=function(){step(-1)}; nx.onclick=function(){step(1)}; cb.onclick=close;
+    nav.appendChild(pv); nav.appendChild(nx); nav.appendChild(cb); top.appendChild(nav); card.appendChild(top);
+    var pnl=mk('div','dpnl '+(d.pnl>0?'pos':d.pnl<0?'neg':''),money(d.pnl)); card.appendChild(pnl);
+    var meta=mk('div','dmeta');
+    function m(l,v){ var x=mk('div'); x.appendChild(mk('div','l',l)); x.appendChild(mk('div','v',v)); meta.appendChild(x); }
+    m('Result',d.pnl>0?'Win':d.pnl<0?'Loss':'Breakeven');
+    m('Planned RR',typeof d.rr==='number'?d.rr.toFixed(2):'Not logged');
+    m('Trades',typeof d.trades==='number'?String(d.trades):'Not logged');
+    var fl=[]; if(d.tilt) fl.push('Tilt day'); if(d.over) fl.push('Overtraded'); m('Flags',fl.length?fl.join(', '):'None');
+    card.appendChild(meta);
+    card.appendChild(mk('div','dh','Notes'));
+    card.appendChild(d.note?mk('div','dnote',d.note):mk('div','dnote none','No notes for this day.'));
+    var sh=mk('div'); card.appendChild(mk('div','dh','Trade screenshots')); card.appendChild(sh);
+    if(!d.shots) sh.appendChild(mk('div','dnoshot','No screenshots for this day.'));
+    else { sh.appendChild(mk('div','dnoshot','Loading screenshots…'));
+      S.get(date).then(function(arr){ if(cur!==date) return; sh.textContent=''; if(!arr.length) sh.appendChild(mk('div','dnoshot','No screenshots found in this browser.')); arr.forEach(function(u,i){ var im=new Image(); im.src=u; im.alt='Trade screenshot '+(i+1); sh.appendChild(im); }); })
+       .catch(function(){ if(cur===date){ sh.textContent=''; sh.appendChild(mk('div','dnoshot','Could not load screenshots.')); } });
+    }
+    lb.addEventListener('click',function(e){ if(e.target===lb) close(); });
+    document.body.appendChild(lb); document.addEventListener('keydown',onKey); if(!had) cb.focus(); else lb.scrollTop=0;
   };
+  window.__tjOpenShots=window.__tjOpenDay;
+  document.getElementById('cal').addEventListener('click',function(e){ var c=e.target.closest('[data-day]'); if(c) window.__tjOpenDay(c.getAttribute('data-day')); });
+  document.getElementById('cal').addEventListener('keydown',function(e){ if(e.key==='Enter'||e.key===' '){ var c=e.target.closest('[data-day]'); if(c){ e.preventDefault(); window.__tjOpenDay(c.getAttribute('data-day')); } } });
 
   /* backup */
   var f=document.getElementById('bFile');
