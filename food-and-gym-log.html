@@ -468,6 +468,22 @@ details summary{cursor:pointer;font-weight:500;color:var(--muted)}
     var name=(pr.product_name||'').trim(); if(!name) return null;
     return {name:name,sub:(pr.brands||'').split(',')[0]||'',q:'Open Food Facts',per:{cal:k,p:+n['proteins_100g']||0,c:+n['carbohydrates_100g']||0,f:+n['fat_100g']||0}};
   }
+  function wait(ms){ return new Promise(function(r){ setTimeout(r,ms); }); }
+  // USDA sometimes rejects a good request at random (400/5xx). Retry a few times before giving up. A rate limit is not retried.
+  function fetchRetry(url,tries,onRetry){
+    function go(i){
+      return fetch(url).then(function(r){
+        if(r.status===429||r.status===403) throw new Error('limit');
+        if(!r.ok) throw new Error('http');
+        return r.json();
+      }).catch(function(er){
+        if(er&&er.message==='limit'||i>=tries) throw er;
+        if(onRetry) onRetry(i);
+        return wait(700*i).then(function(){ return go(i+1); });
+      });
+    }
+    return go(1);
+  }
   function gramsNow(){ var a=parseFloat($('lkN').value); if(!isFinite(a)||a<=0) a=100; return a*G[$('lkU').value]; }
   function renderLk(){
     var box=$('lkRes'); box.textContent=''; var g=gramsNow(), amt=parseFloat($('lkN').value)||100, unit=$('lkU').value;
@@ -490,10 +506,11 @@ details summary{cursor:pointer;font-weight:500;color:var(--muted)}
     var req;
     if(barcode){ src='off'; req=fetch('https://world.openfoodfacts.org/api/v2/product/'+raw.replace(/\s/g,'')+'.json?fields=product_name,brands,nutriments').then(function(r){ return r.json(); }).then(function(j){ var x=j&&j.status===1?fromOff(j.product||{}):null; return x?[x]:[]; }); }
     else if(src==='off'){ req=fetch('https://world.openfoodfacts.org/cgi/search.pl?search_simple=1&action=process&json=1&page_size=15&fields=product_name,brands,nutriments&search_terms='+encodeURIComponent(pq.terms||raw)).then(function(r){ return r.json(); }).then(function(j){ return (j.products||[]).map(fromOff).filter(Boolean).slice(0,10); }); }
-    else { var types=['Foundation','SR Legacy','Survey (FNDDS)'].map(encodeURIComponent).join(',');
-      req=fetch('https://api.nal.usda.gov/fdc/v1/foods/search?pageSize=12&dataType='+types+'&query='+encodeURIComponent(pq.terms||raw)+'&api_key='+encodeURIComponent(usdaKey())).then(function(r){ if(r.status===429||r.status===403) throw new Error('limit'); if(!r.ok) throw new Error('http'); return r.json(); }).then(function(j){ return (j.foods||[]).map(fromUsda).filter(Boolean).slice(0,10); }); }
+    else { var types=['Foundation','SR Legacy','Survey (FNDDS)'].map(function(t){ return encodeURIComponent(t).replace(/\(/g,'%28').replace(/\)/g,'%29'); }).join(',');
+      var url='https://api.nal.usda.gov/fdc/v1/foods/search?pageSize=12&dataType='+types+'&query='+encodeURIComponent(pq.terms||raw)+'&api_key='+encodeURIComponent(usdaKey());
+      req=fetchRetry(url,3,function(n){ msg.textContent='The food database is slow. Trying again ('+n+' of 3)…'; }).then(function(j){ return (j.foods||[]).map(fromUsda).filter(Boolean).slice(0,10); }); }
     req.then(function(list){ lkResults=list; renderLk(); msg.textContent=list.length?list.length+' results. Check the amount, then tap Add. Results are per the amount shown.':'No matches. Try simpler words, or type it in below.'; })
-      .catch(function(er){ lkResults=[]; renderLk(); msg.className='msg err'; msg.textContent=er&&er.message==='limit'?'The free lookup limit was reached. Add your own free USDA key in Settings, or try again later.':'Could not reach the food database. Check your connection, or type it in below.'; })
+      .catch(function(er){ lkResults=[]; renderLk(); msg.className='msg err'; msg.textContent=er&&er.message==='limit'?'The free lookup limit was reached. Add your own free USDA key in Settings, or try again later.':'The food database did not answer after a few tries. Tap Look up again in a moment, or type it in below.'; })
       .then(function(){ $('lkGo').disabled=false; });
   });
 
