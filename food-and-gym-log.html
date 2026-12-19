@@ -1,0 +1,598 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>2027 Food and Gym Log</title>
+<meta name="description" content="A calorie and macro tracker with a 2027 gym calendar. Log food by meal, see daily protein, carbs and fat against your goals, and check off gym days to open a full workout and nutrition summary.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Bricolage+Grotesque:wght@600;700&display=swap">
+<style>
+/* Layout: sticky header with tabs. Food tab = date bar, calorie ring + macro bars, meals, add form. Gym tab = stats strip + twelve month grids; a checked day opens a full-screen summary. */
+:root{
+  --bg:#f3f5f2; --surface:#ffffff; --ink:#15201b; --muted:#5d6b64; --line:#dfe5e0;
+  --accent:#17795a; --accent-ink:#ffffff; --accent-soft:#dff1e9;
+  --pro:#2f6fdb; --carb:#d38a12; --fat:#c9446a; --over:#c9363b;
+  --font-body:'Inter',system-ui,-apple-system,'Segoe UI',sans-serif;
+  --font-display:'Bricolage Grotesque','Inter',system-ui,sans-serif;
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+  --bg:#0f1512; --surface:#171f1b; --ink:#e8efea; --muted:#92a199; --line:#27322c;
+  --accent:#3fc496; --accent-ink:#06150f; --accent-soft:#17342a;
+  --pro:#6c9cf0; --carb:#e8a93c; --fat:#ee7497; --over:#ff6b6b; color-scheme:dark}}
+:root[data-theme="dark"]{
+  --bg:#0f1512; --surface:#171f1b; --ink:#e8efea; --muted:#92a199; --line:#27322c;
+  --accent:#3fc496; --accent-ink:#06150f; --accent-soft:#17342a;
+  --pro:#6c9cf0; --carb:#e8a93c; --fat:#ee7497; --over:#ff6b6b; color-scheme:dark}
+*{box-sizing:border-box}
+html{color-scheme:light dark}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--font-body);font-size:14px;line-height:1.45;
+  padding-inline:max(16px,env(safe-area-inset-left,0px)) max(16px,env(safe-area-inset-right,0px));padding-block:0 56px}
+.wrap{max-width:1040px;margin:0 auto}
+h1,h2,h3{font-family:var(--font-display);margin:0;text-wrap:balance}
+.num{font-variant-numeric:tabular-nums}
+.top{position:sticky;top:0;z-index:5;background:var(--bg);padding-block:14px 0;border-bottom:1px solid var(--line);margin-bottom:18px}
+.top .row{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+.top h1{font-size:21px;letter-spacing:-.01em}
+.tabs{display:flex;gap:4px;margin-top:10px}
+.tab{font:inherit;font-weight:500;background:none;border:0;border-bottom:3px solid transparent;color:var(--muted);padding:8px 14px;cursor:pointer}
+.tab[aria-selected="true"]{color:var(--ink);border-bottom-color:var(--accent)}
+.btn{font:inherit;font-size:13px;font-weight:500;border:1px solid var(--line);background:var(--surface);color:var(--ink);border-radius:8px;padding:7px 12px;cursor:pointer}
+.btn:hover:not(:disabled){border-color:var(--accent)}
+.btn:disabled{opacity:.4;cursor:default}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+.btn.ghost{border-color:transparent;background:none;color:var(--muted)}
+.btn:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,.gd:focus-visible,.tab:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.panel{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:16px;min-width:0}
+.hint{color:var(--muted);font-size:12px}
+label{display:grid;gap:4px;font-size:12px;color:var(--muted);font-weight:500;min-width:0}
+input,select,textarea{font:inherit;font-size:14px;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:8px 10px;width:100%;min-width:0}
+textarea{resize:vertical;min-height:70px}
+[hidden]{display:none!important}
+
+/* food */
+.datebar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:14px}
+.datebar input{width:auto}
+.datebar .title{font-family:var(--font-display);font-size:18px;font-weight:600;margin-left:4px}
+.grid{display:grid;gap:16px;grid-template-columns:minmax(0,1fr) minmax(0,1.25fr)}
+.sum{display:grid;gap:16px}
+.ringrow{display:flex;gap:18px;align-items:center;flex-wrap:wrap}
+.ring{width:132px;height:132px;flex:none}
+.ring circle{fill:none;stroke-width:12}
+.ring .bg{stroke:var(--line)}
+.ring .fg{stroke:var(--accent);stroke-linecap:round;transform:rotate(-90deg);transform-origin:50% 50%}
+.ring.over .fg{stroke:var(--over)}
+.ring text{fill:var(--ink);font-family:var(--font-display);font-weight:700;text-anchor:middle}
+.ring .sub{fill:var(--muted);font-family:var(--font-body);font-weight:400;font-size:10px}
+.eq{display:grid;gap:6px;font-size:13px}
+.eq div{display:flex;justify-content:space-between;gap:20px}
+.eq b{font-family:var(--font-display);font-size:16px}
+.macro{display:grid;gap:5px;margin-top:2px}
+.mh{display:flex;justify-content:space-between;font-size:13px}
+.mh b{font-weight:600}
+.bar{height:8px;border-radius:4px;background:var(--line);overflow:hidden}
+.bar i{display:block;height:100%;border-radius:4px}
+.meal{margin-bottom:14px}
+.meal:last-child{margin-bottom:0}
+.mt{display:flex;justify-content:space-between;align-items:baseline;border-bottom:1px solid var(--line);padding-bottom:6px;margin-bottom:4px}
+.mt h3{font-size:15px}
+.item{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:10px;align-items:center;padding:7px 0;border-bottom:1px solid var(--line)}
+.item:last-child{border-bottom:0}
+.item .n{overflow-wrap:anywhere}
+.item .m{color:var(--muted);font-size:12px}
+.item .k{font-family:var(--font-display);font-weight:600;white-space:nowrap}
+.x{background:none;border:0;color:var(--muted);cursor:pointer;font-size:18px;line-height:1;padding:2px 6px}
+.x:hover{color:var(--over)}
+.empty{color:var(--muted);font-size:13px;padding:6px 0}
+.f{display:grid;gap:10px}
+.f2{display:grid;gap:10px;grid-template-columns:repeat(2,minmax(0,1fr))}
+.f4{display:grid;gap:10px;grid-template-columns:repeat(4,minmax(0,1fr))}
+.chips{display:flex;gap:6px;flex-wrap:wrap}
+.chip{font:inherit;font-size:12px;border:1px solid var(--line);background:var(--bg);color:var(--ink);border-radius:999px;padding:4px 10px;cursor:pointer}
+.chip:hover{border-color:var(--accent)}
+details summary{cursor:pointer;font-weight:500;color:var(--muted)}
+.msg{font-size:12px;color:var(--muted);min-height:16px}
+.msg.err{color:var(--over)}
+
+/* gym */
+.stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-bottom:16px}
+.stat{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:12px 14px}
+.stat .l{color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:.06em}
+.stat .v{font-family:var(--font-display);font-size:26px;font-weight:700;margin-top:4px}
+.stat .s{color:var(--muted);font-size:12px}
+.months{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
+.month h3{font-size:15px;display:flex;justify-content:space-between;align-items:baseline;margin-bottom:8px}
+.month h3 span{font-family:var(--font-body);font-size:12px;font-weight:400;color:var(--muted)}
+.mg{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px}
+.dw{font-size:10px;color:var(--muted);text-align:center}
+.gd{aspect-ratio:1;min-height:30px;border-radius:7px;border:1px solid var(--line);background:var(--bg);color:var(--ink);font:inherit;font-size:12px;cursor:pointer;position:relative;padding:0}
+.gd:hover{border-color:var(--accent)}
+.gd[aria-checked="true"]{background:var(--accent);border-color:var(--accent);color:var(--accent-ink);font-weight:600}
+.gd.today{box-shadow:0 0 0 2px var(--ink)}
+.gd .tick{position:absolute;right:3px;bottom:1px;font-size:9px}
+.blank{aspect-ratio:1}
+
+/* big view */
+.ov{position:fixed;inset:0;z-index:50;background:rgba(6,10,8,.72);overflow:auto;padding:max(16px,env(safe-area-inset-top,0px)) max(16px,env(safe-area-inset-right,0px)) 32px max(16px,env(safe-area-inset-left,0px))}
+.card{max-width:960px;margin:0 auto;background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:24px}
+.ch{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap;margin-bottom:6px}
+.ch h2{font-size:24px}
+.badge{display:inline-block;background:var(--accent-soft);color:var(--accent);font-weight:600;font-size:12px;padding:3px 10px;border-radius:999px;margin-top:6px}
+.cg{display:grid;gap:20px;grid-template-columns:minmax(0,1fr) minmax(0,1fr);margin-top:16px}
+.cg h3{font-size:16px;margin-bottom:10px}
+.big{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-bottom:14px}
+.big div{background:var(--bg);border-radius:10px;padding:10px 12px}
+.big .l{font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.06em}
+.big .v{font-family:var(--font-display);font-size:22px;font-weight:700}
+.hit{font-size:11px;font-weight:600;margin-left:6px}
+.hit.y{color:var(--accent)} .hit.n{color:var(--muted)} .hit.o{color:var(--over)}
+.foot{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-top:20px}
+.bk{display:flex;gap:8px;flex-wrap:wrap;margin-top:28px;align-items:center}
+@media (max-width:860px){.grid,.cg{grid-template-columns:minmax(0,1fr)}.months{grid-template-columns:repeat(2,minmax(0,1fr))}.stats{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:520px){.months{grid-template-columns:minmax(0,1fr)}.f4{grid-template-columns:repeat(2,minmax(0,1fr))}.card{padding:16px}.big .v{font-size:18px}}
+.pick{min-height:100vh;display:flex;align-items:center;justify-content:center;padding-block:40px}
+.pickin{max-width:560px;width:100%;text-align:center}
+.pickin h1{font-size:30px;letter-spacing:-.02em}
+.pinbox{max-width:320px;margin:0 auto;background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:22px;text-align:left}
+.seg{display:flex;gap:6px;flex-wrap:wrap}
+.seg .btn[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+.sec{border-top:1px solid var(--line);padding-top:16px;margin-top:18px}
+.lr{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)}
+.lr:last-child{border-bottom:0}
+.lr .n{overflow-wrap:anywhere;font-weight:500}
+.lr .m{color:var(--muted);font-size:12px}
+.tagq{display:inline-block;font-size:10px;font-weight:600;color:var(--accent);background:var(--accent-soft);border-radius:999px;padding:1px 7px;margin-left:6px;vertical-align:middle}
+.pbtns{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.pb{font:inherit;background:var(--surface);border:2px solid var(--line);border-radius:16px;padding:28px 12px;cursor:pointer;color:var(--ink);text-align:center}
+.pb:hover,.pb:focus-visible{border-color:var(--accent);outline:none}
+.pb .av{width:56px;height:56px;border-radius:50%;background:var(--accent-soft);color:var(--accent);font-family:var(--font-display);font-weight:700;font-size:24px;display:flex;align-items:center;justify-content:center;margin:0 auto 12px}
+.pb .nm{font-family:var(--font-display);font-size:20px;font-weight:600}
+.pb .sb{color:var(--muted);font-size:12px;margin-top:4px}
+@media (max-width:420px){.pbtns{grid-template-columns:minmax(0,1fr)}}
+</style></head>
+<body>
+<div id="picker" class="pick">
+  <div class="pickin">
+    <h1>2027 Food and Gym Log</h1>
+    <p class="hint" style="font-size:15px;margin:8px 0 24px">Who is logging today? Each person has their own journal.</p>
+    <div class="pbtns" id="pbtns"></div>
+    <form id="pinBox" class="pinbox" hidden autocomplete="off">
+      <h2 id="pinTitle" style="font-size:20px;margin-bottom:12px"></h2>
+      <label for="pinIn" style="text-align:left">PIN<input id="pinIn" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="6" autocomplete="off"></label>
+      <div class="msg" id="pinMsg" role="status" style="margin:8px 0;text-align:left"></div>
+      <div style="display:flex;gap:8px"><button class="btn primary" type="submit" style="flex:1">Unlock</button><button class="btn" type="button" id="pinBack">Back</button></div>
+    </form>
+  </div>
+</div>
+<div class="wrap" id="app" hidden>
+  <header class="top">
+    <div class="row"><h1 id="appTitle">2027 Food and Gym Log</h1><div style="display:flex;gap:10px;align-items:center"><span class="hint" id="saved">Saved in this browser</span><button class="btn" id="settingsB" type="button">Settings</button><button class="btn" id="switchP" type="button" hidden>Lock</button></div></div>
+    <div class="tabs" role="tablist">
+      <button class="tab" role="tab" id="tabFood" aria-selected="true">Food</button>
+      <button class="tab" role="tab" id="tabGym" aria-selected="false">Gym 2027</button>
+    </div>
+  </header>
+
+  <main id="food">
+    <div class="datebar">
+      <button class="btn" id="dPrev" aria-label="Previous day">‹</button>
+      <input type="date" id="dDate" aria-label="Date">
+      <button class="btn" id="dNext" aria-label="Next day">›</button>
+      <button class="btn" id="dToday">Today</button>
+      <span class="title" id="dTitle"></span>
+    </div>
+    <div class="grid">
+      <div class="sum">
+        <section class="panel">
+          <div class="ringrow">
+            <svg class="ring" id="ring" viewBox="0 0 140 140" role="img" aria-label="Calories"></svg>
+            <div class="eq" id="eq"></div>
+          </div>
+          <div style="height:16px"></div>
+          <div id="macros"></div>
+        </section>
+        <section class="panel">
+          <details id="goalBox"><summary>Daily goals</summary>
+            <form id="goalForm" class="f" style="margin-top:12px">
+              <div class="f4">
+                <label for="gCal">Calories<input id="gCal" type="number" min="0" step="1" inputmode="numeric"></label>
+                <label for="gP">Protein (g)<input id="gP" type="number" min="0" step="1" inputmode="numeric"></label>
+                <label for="gC">Carbs (g)<input id="gC" type="number" min="0" step="1" inputmode="numeric"></label>
+                <label for="gF">Fat (g)<input id="gF" type="number" min="0" step="1" inputmode="numeric"></label>
+              </div>
+              <button class="btn primary" type="submit">Save goals</button>
+            </form>
+          </details>
+        </section>
+        <section class="panel">
+          <h3 style="font-size:16px;margin-bottom:12px">Add food</h3>
+          <label for="aMeal" style="margin-bottom:14px">Add to meal<select id="aMeal"><option>Breakfast</option><option>Lunch</option><option>Dinner</option><option>Snacks</option></select></label>
+          <form id="lkForm" class="f" autocomplete="off" style="margin-bottom:6px">
+            <label for="lkQ">Look up a food
+              <input id="lkQ" type="search" placeholder="grilled chicken 6 oz, or a barcode" enterkeyhint="search"></label>
+            <div class="f2">
+              <label for="lkSrc">Search in<select id="lkSrc"><option value="usda">Everyday foods (USDA)</option><option value="off">Packaged foods and barcodes</option></select></label>
+              <div style="display:flex;align-items:flex-end"><button class="btn primary" type="submit" id="lkGo" style="width:100%">Look up</button></div>
+            </div>
+          </form>
+          <div id="lkAmt" class="f2" hidden style="margin:10px 0">
+            <label for="lkN">Amount<input id="lkN" type="number" min="0" step="0.1" inputmode="decimal"></label>
+            <label for="lkU">Unit<select id="lkU"><option value="g">grams</option><option value="oz">ounces</option><option value="lb">pounds</option></select></label>
+          </div>
+          <div class="msg" id="lkMsg" role="status"></div>
+          <div id="lkRes"></div>
+          <div class="sec" style="margin-top:14px;padding-top:12px"><div class="hint" style="margin-bottom:10px">Or type it in yourself.</div>
+          <form id="addForm" class="f" autocomplete="off">
+            <div class="f2">
+              <label for="aName">Food<input id="aName" required placeholder="Chicken breast, rice, whey shake"></label>
+              <label for="aServ">Serving<input id="aServ" placeholder="6 oz, 1 cup, 1 scoop"></label>
+            </div>
+            <div class="f4">
+              <label for="aCal">Calories<input id="aCal" type="number" min="0" step="1" inputmode="numeric" placeholder="auto"></label>
+              <label for="aP">Protein (g)<input id="aP" type="number" min="0" step="0.1" inputmode="decimal"></label>
+              <label for="aC">Carbs (g)<input id="aC" type="number" min="0" step="0.1" inputmode="decimal"></label>
+              <label for="aF">Fat (g)<input id="aF" type="number" min="0" step="0.1" inputmode="decimal"></label>
+            </div>
+            <button class="btn primary" type="submit">Add to log</button>
+            <div class="msg" id="aMsg" role="status">Leave calories blank and it is worked out from the macros.</div>
+          </form></div>
+          <div id="recentBox" style="margin-top:14px" hidden>
+            <div class="hint" style="margin-bottom:6px">Recent foods. Tap one to add it to the meal above.</div>
+            <div class="chips" id="recent"></div>
+          </div>
+        </section>
+      </div>
+      <section class="panel" id="meals"></section>
+    </div>
+  </main>
+
+  <main id="gym" hidden>
+    <div class="stats" id="stats"></div>
+    <div class="months" id="months"></div>
+    <p class="hint" style="margin-top:14px">Tap a day to mark it as a gym day and open the full summary. Tap a filled day to see or edit it.</p>
+  </main>
+
+  <div class="bk">
+    <button class="btn" id="bExp">Export backup</button>
+    <button class="btn" id="bImp">Import backup</button>
+    <input type="file" id="bFile" accept="application/json" hidden>
+    <span class="hint" id="bMsg" role="status">Your data lives in this browser. Export a backup now and then.</span>
+  </div>
+</div>
+
+<script>
+(function(){
+  var PEOPLE=[{id:'alejandro',name:'Alejandro'}], person=null, KEY=null;
+  var MEALS=['Breakfast','Lunch','Dinner','Snacks'], YEAR=2027;
+  function fresh(){ return {goals:{cal:2500,p:180,c:250,f:70},foods:{},gym:{},recent:[]}; }
+  var S=fresh();
+  function load(){ S=fresh(); try{ var raw=localStorage.getItem(KEY); if(raw) S=Object.assign(S,JSON.parse(raw)); }catch(e){} }
+  function save(){ if(!KEY) return; try{ localStorage.setItem(KEY,JSON.stringify(S)); $('saved').textContent='Saved in this browser'; }catch(e){ $('saved').textContent='Could not save here. Export a backup.'; } }
+  function $(id){return document.getElementById(id)}
+  function mk(tag,cls,text){ var e=document.createElement(tag); if(cls) e.className=cls; if(text!=null) e.textContent=text; return e; }
+  function r1(n){ return Math.round(n*10)/10; }
+  function pad(n){ return String(n).padStart(2,'0'); }
+  function ymd(d){ return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate()); }
+  function parse(s){ var p=s.split('-'); return new Date(+p[0],+p[1]-1,+p[2]); }
+  function today(){ return ymd(new Date()); }
+  function long(s){ return parse(s).toLocaleDateString('en-US',{weekday:'long',month:'long',day:'numeric',year:'numeric'}); }
+  function shift(s,n){ var d=parse(s); d.setDate(d.getDate()+n); return ymd(d); }
+  var cur=today();
+
+  function totals(date){ var t={cal:0,p:0,c:0,f:0}; (S.foods[date]||[]).forEach(function(i){ t.cal+=i.cal; t.p+=i.p; t.c+=i.c; t.f+=i.f; }); return t; }
+
+  /* ---------- tabs ---------- */
+  function showTab(t){
+    $('food').hidden=t!=='food'; $('gym').hidden=t!=='gym';
+    $('tabFood').setAttribute('aria-selected',t==='food'); $('tabGym').setAttribute('aria-selected',t==='gym');
+    if(t==='gym') renderGym(); else renderFood();
+  }
+  $('tabFood').onclick=function(){showTab('food')}; $('tabGym').onclick=function(){showTab('gym')};
+
+  /* ---------- food ---------- */
+  function macroRow(label,val,goal,color){
+    var w=mk('div','macro'), h=mk('div','mh'); var l=mk('span',null,label), v=mk('span','num'); var b=mk('b',null,r1(val)+' g'); v.appendChild(b); v.appendChild(document.createTextNode(' of '+goal+' g')); h.appendChild(l); h.appendChild(v);
+    var bar=mk('div','bar'), i=mk('i'); i.style.width=Math.min(100,goal?val/goal*100:0)+'%'; i.style.background=color; bar.appendChild(i); w.appendChild(h); w.appendChild(bar); return w;
+  }
+  function renderFood(){
+    $('dDate').value=cur; $('dTitle').textContent=cur===today()?'Today':long(cur);
+    var t=totals(cur), g=S.goals, left=g.cal-t.cal, pct=g.cal?Math.min(1,t.cal/g.cal):0;
+    var R=56, C=2*Math.PI*R, svg=$('ring'); svg.textContent=''; svg.setAttribute('class','ring'+(t.cal>g.cal?' over':''));
+    var NS='http://www.w3.org/2000/svg';
+    function s(tag,a,tx){ var e=document.createElementNS(NS,tag); for(var k in a) e.setAttribute(k,a[k]); if(tx!=null) e.textContent=tx; svg.appendChild(e); return e; }
+    s('circle',{class:'bg',cx:70,cy:70,r:R}); s('circle',{class:'fg',cx:70,cy:70,r:R,'stroke-dasharray':(C*pct)+' '+C});
+    s('text',{x:70,y:72,'font-size':26},String(Math.abs(Math.round(left)))); s('text',{class:'sub',x:70,y:90},left>=0?'kcal left':'kcal over');
+    var eq=$('eq'); eq.textContent='';
+    [['Goal',g.cal],['Food',Math.round(t.cal)]].forEach(function(x){ var d=mk('div'); d.appendChild(mk('span',null,x[0])); d.appendChild(mk('b','num',String(x[1]))); eq.appendChild(d); });
+    var m=$('macros'); m.textContent='';
+    m.appendChild(macroRow('Protein',t.p,g.p,'var(--pro)')); m.appendChild(macroRow('Carbs',t.c,g.c,'var(--carb)')); m.appendChild(macroRow('Fat',t.f,g.f,'var(--fat)'));
+    m.childNodes.forEach(function(n){ n.style.marginBottom='10px'; });
+    // meals
+    var box=$('meals'); box.textContent='';
+    var items=S.foods[cur]||[];
+    if(!items.length){ var e=mk('div','empty'); e.appendChild(mk('b',null,'Nothing logged for this day. ')); e.appendChild(document.createTextNode('Add your first food with the form.')); box.appendChild(e); }
+    MEALS.forEach(function(meal){
+      var list=items.filter(function(i){return i.meal===meal}); var wrap=mk('div','meal');
+      var mt=mk('div','mt'); mt.appendChild(mk('h3',null,meal)); mt.appendChild(mk('span','hint num',Math.round(list.reduce(function(a,i){return a+i.cal},0))+' kcal')); wrap.appendChild(mt);
+      if(!list.length) wrap.appendChild(mk('div','empty','Nothing yet'));
+      list.forEach(function(i){
+        var row=mk('div','item'), n=mk('div'); n.appendChild(mk('div','n',i.name+(i.serv?' · '+i.serv:'')));
+        n.appendChild(mk('div','m num','P '+r1(i.p)+' · C '+r1(i.c)+' · F '+r1(i.f)));
+        row.appendChild(n); row.appendChild(mk('div','k num',Math.round(i.cal)+' kcal'));
+        var x=mk('button','x','×'); x.type='button'; x.setAttribute('aria-label','Remove '+i.name); x.onclick=function(){ S.foods[cur]=(S.foods[cur]||[]).filter(function(z){return z.id!==i.id}); save(); renderFood(); };
+        row.appendChild(x); wrap.appendChild(row);
+      });
+      if(items.length||meal==='Breakfast') box.appendChild(wrap);
+    });
+    // recent
+    var rc=$('recent'); rc.textContent=''; $('recentBox').hidden=!S.recent.length;
+    S.recent.slice(0,16).forEach(function(i){ var c=mk('button','chip',i.name+(i.serv?' ('+i.serv+')':'')+' · '+Math.round(i.cal)); c.type='button'; c.onclick=function(){ addFood({name:i.name,serv:i.serv,cal:i.cal,p:i.p,c:i.c,f:i.f,meal:$('aMeal').value}); }; rc.appendChild(c); });
+    // goals
+    $('gCal').value=g.cal; $('gP').value=g.p; $('gC').value=g.c; $('gF').value=g.f;
+  }
+  function addFood(it){
+    var item={id:Date.now().toString(36)+Math.random().toString(36).slice(2,6),meal:it.meal,name:it.name,serv:it.serv||'',cal:it.cal,p:it.p,c:it.c,f:it.f};
+    (S.foods[cur]=S.foods[cur]||[]).push(item);
+    S.recent=[{name:it.name,serv:it.serv||'',cal:it.cal,p:it.p,c:it.c,f:it.f}].concat(S.recent.filter(function(r){return !(r.name===it.name&&r.serv===(it.serv||'')&&r.cal===it.cal)})).slice(0,30);
+    save(); renderFood();
+  }
+  $('addForm').addEventListener('submit',function(e){
+    e.preventDefault(); var msg=$('aMsg');
+    var name=$('aName').value.trim(); if(!name){ msg.textContent='Enter a food name.'; msg.className='msg err'; return; }
+    var p=parseFloat($('aP').value)||0, c=parseFloat($('aC').value)||0, f=parseFloat($('aF').value)||0, cal=parseFloat($('aCal').value);
+    if(!isFinite(cal)) cal=Math.round(p*4+c*4+f*9);
+    addFood({name:name,serv:$('aServ').value.trim(),cal:cal,p:p,c:c,f:f,meal:$('aMeal').value});
+    ['aName','aServ','aCal','aP','aC','aF'].forEach(function(id){$(id).value=''}); $('aName').focus();
+    msg.textContent='Added '+name+'.'; msg.className='msg';
+  });
+  $('goalForm').addEventListener('submit',function(e){ e.preventDefault();
+    S.goals={cal:+$('gCal').value||0,p:+$('gP').value||0,c:+$('gC').value||0,f:+$('gF').value||0}; save(); renderFood(); $('goalBox').open=false; });
+  $('dPrev').onclick=function(){cur=shift(cur,-1);renderFood()}; $('dNext').onclick=function(){cur=shift(cur,1);renderFood()}; $('dToday').onclick=function(){cur=today();renderFood()};
+  $('dDate').addEventListener('change',function(){ if($('dDate').value){cur=$('dDate').value;renderFood();} });
+
+  /* ---------- gym ---------- */
+  var MN=['January','February','March','April','May','June','July','August','September','October','November','December'];
+  function gymDates(){ return Object.keys(S.gym).filter(function(d){return d.indexOf(YEAR+'-')===0}).sort(); }
+  function streaks(){
+    var set=S.gym, best=0, run=0, d=new Date(YEAR,0,1), end=new Date(YEAR,11,31), cursor=null;
+    for(;d<=end;d.setDate(d.getDate()+1)){ if(set[ymd(d)]){run++; best=Math.max(best,run);} else run=0; }
+    // current streak: counted back from today (or from Dec 31 / Jan 1 bounds)
+    var t=parse(today()); if(t<new Date(YEAR,0,1)) return {best:best,cur:0}; if(t>end) t=end;
+    var c=0, k=new Date(t); if(!set[ymd(k)]) k.setDate(k.getDate()-1);
+    while(set[ymd(k)]){ c++; k.setDate(k.getDate()-1); }
+    return {best:best,cur:c};
+  }
+  function renderGym(){
+    var n=gymDates().length, st=streaks(), now=new Date(), mi=now.getFullYear()===YEAR?now.getMonth():-1;
+    var mcount=mi<0?0:gymDates().filter(function(d){return +d.slice(5,7)===mi+1}).length;
+    var sb=$('stats'); sb.textContent='';
+    [['Days trained',String(n),'of 365 in '+YEAR],['Current streak',String(st.cur),st.cur===1?'day':'days'],['Longest streak',String(st.best),st.best===1?'day':'days'],['This month',mi<0?'—':String(mcount),mi<0?YEAR+' has not started':MN[mi]]].forEach(function(x){
+      var s=mk('div','stat'); s.appendChild(mk('div','l',x[0])); s.appendChild(mk('div','v num',x[1])); s.appendChild(mk('div','s',x[2])); sb.appendChild(s); });
+    var box=$('months'); box.textContent='';
+    for(var m=0;m<12;m++){
+      var dim=new Date(YEAR,m+1,0).getDate(), first=(new Date(YEAR,m,1).getDay()+6)%7, cnt=0;
+      var card=mk('section','panel month'), h=mk('h3',null,MN[m]); var cs=mk('span','num'); h.appendChild(cs); card.appendChild(h);
+      var g=mk('div','mg'); g.setAttribute('role','group'); g.setAttribute('aria-label',MN[m]+' '+YEAR);
+      ['M','T','W','T','F','S','S'].forEach(function(x){ g.appendChild(mk('div','dw',x)); });
+      for(var i=0;i<first;i++) g.appendChild(mk('div','blank'));
+      for(var d=1;d<=dim;d++){
+        var key=YEAR+'-'+pad(m+1)+'-'+pad(d), on=!!S.gym[key]; if(on) cnt++;
+        var b=mk('button','gd'+(key===today()?' today':''),String(d)); b.type='button'; b.setAttribute('role','checkbox'); b.setAttribute('aria-checked',on); b.setAttribute('data-d',key); b.setAttribute('aria-label',long(key));
+        if(on) b.appendChild(mk('span','tick','✓'));
+        g.appendChild(b);
+      }
+      cs.textContent=cnt+' / '+dim; card.appendChild(g); box.appendChild(card);
+    }
+  }
+  $('months').addEventListener('click',function(e){
+    var b=e.target.closest('[data-d]'); if(!b) return; var k=b.getAttribute('data-d');
+    if(!S.gym[k]){ S.gym[k]={type:'',mins:'',wt:'',ex:'',note:''}; save(); renderGym(); }
+    openDay(k);
+  });
+
+  /* ---------- big view ---------- */
+  var ov=null, curDay=null;
+  function closeDay(){ if(ov){ ov.remove(); ov=null; curDay=null; document.removeEventListener('keydown',onKey); renderGym(); } }
+  function onKey(e){ if(e.key==='Escape') closeDay(); }
+  function openDay(k){
+    closeDay(); curDay=k; var w=S.gym[k]||{}, t=totals(k), g=S.goals;
+    ov=mk('div','ov'); ov.setAttribute('role','dialog'); ov.setAttribute('aria-label','Gym day '+k);
+    var card=mk('div','card'); ov.appendChild(card);
+    var ch=mk('div','ch'), L=mk('div'); L.appendChild(mk('h2',null,long(k))); L.appendChild(mk('span','badge','Gym day ✓')); ch.appendChild(L);
+    var cb=mk('button','btn','Close'); cb.type='button'; cb.onclick=closeDay; ch.appendChild(cb); card.appendChild(ch);
+    var cg=mk('div','cg'); card.appendChild(cg);
+    // left: workout
+    var left=mk('div'); left.appendChild(mk('h3',null,'Workout'));
+    var f=mk('form','f'); f.autocomplete='off';
+    function field(id,label,el){ var l=mk('label',null,label); l.setAttribute('for',id); el.id=id; l.appendChild(el); return l; }
+    var type=mk('select'); ['','Push','Pull','Legs','Upper body','Lower body','Full body','Cardio','Sport','Other'].forEach(function(o){ var op=mk('option',null,o||'Choose a type'); op.value=o; type.appendChild(op); }); type.value=w.type||'';
+    var mins=mk('input'); mins.type='number'; mins.min=0; mins.step=1; mins.value=w.mins||''; mins.placeholder='60';
+    var wt=mk('input'); wt.type='number'; wt.min=0; wt.step=0.1; wt.value=w.wt||''; wt.placeholder='lb';
+    var ex=mk('textarea'); ex.value=w.ex||''; ex.placeholder='Bench press 4x8 @ 185\nIncline dumbbell 3x10 @ 60'; ex.style.minHeight='140px';
+    var note=mk('textarea'); note.value=w.note||''; note.placeholder='How it felt, PRs, what to change next time';
+    var r=mk('div','f2'); r.appendChild(field('wType','Workout type',type)); r.appendChild(field('wMins','Minutes',mins)); f.appendChild(r);
+    f.appendChild(field('wWt','Body weight',wt)); f.appendChild(field('wEx','Exercises, sets and weights',ex)); f.appendChild(field('wNote','Notes',note));
+    var msg=mk('div','msg'); msg.setAttribute('role','status');
+    var save1=mk('button','btn primary','Save workout'); save1.type='submit'; f.appendChild(save1); f.appendChild(msg);
+    f.addEventListener('submit',function(e){ e.preventDefault(); S.gym[k]={type:type.value,mins:mins.value,wt:wt.value,ex:ex.value,note:note.value}; save(); msg.textContent='Saved.'; msg.className='msg'; });
+    left.appendChild(f); cg.appendChild(left);
+    // right: nutrition
+    var right=mk('div'); right.appendChild(mk('h3',null,'What you ate'));
+    var any=(S.foods[k]||[]).length>0;
+    if(!any){ right.appendChild(mk('div','empty','No food logged for this day.')); }
+    var big=mk('div','big');
+    function bigc(l,v){ var d=mk('div'); d.appendChild(mk('div','l',l)); d.appendChild(mk('div','v num',v)); big.appendChild(d); }
+    bigc('Calories',Math.round(t.cal)+''); bigc('Protein',r1(t.p)+' g'); bigc('Carbs / Fat',r1(t.c)+' / '+r1(t.f)+' g'); right.appendChild(big);
+    function goalRow(label,val,goal,color,mode){
+      var row=mk('div','macro'), h=mk('div','mh'); var a=mk('span',null,label), b=mk('span','num'); b.appendChild(mk('b',null,r1(val)+(label==='Calories'?'':' g'))); b.appendChild(document.createTextNode(' of '+goal+(label==='Calories'?'':' g')));
+      var tag=null;
+      if(any&&goal){ if(mode==='min'){ tag=mk('span','hit '+(val>=goal?'y':'n'),val>=goal?'Hit':Math.round(goal-val)+(label==='Protein'?' g':' g')+' short'); } else { var d=Math.round(val-goal); tag=mk('span','hit '+(val>goal*1.05?'o':val>=goal*0.9?'y':'n'),val>goal*1.05?d+(label==='Calories'?' kcal':' g')+' over':val>=goal*0.9?'On target':Math.abs(d)+(label==='Calories'?' kcal':' g')+' under'); } }
+      if(tag) b.appendChild(tag); h.appendChild(a); h.appendChild(b);
+      var bar=mk('div','bar'), i=mk('i'); i.style.width=Math.min(100,goal?val/goal*100:0)+'%'; i.style.background=color; bar.appendChild(i); row.appendChild(h); row.appendChild(bar); row.style.marginBottom='12px'; return row; }
+    right.appendChild(goalRow('Calories',t.cal,g.cal,'var(--accent)','range'));
+    right.appendChild(goalRow('Protein',t.p,g.p,'var(--pro)','min'));
+    right.appendChild(goalRow('Carbs',t.c,g.c,'var(--carb)','range'));
+    right.appendChild(goalRow('Fat',t.f,g.f,'var(--fat)','range'));
+    if(any){ var ls=mk('div'); ls.style.marginTop='8px'; (S.foods[k]||[]).forEach(function(i){ var row=mk('div','item'); row.style.gridTemplateColumns='minmax(0,1fr) auto'; var n=mk('div','n',i.meal+' · '+i.name+(i.serv?' · '+i.serv:'')); row.appendChild(n); row.appendChild(mk('div','k num',Math.round(i.cal)+' kcal')); ls.appendChild(row); }); right.appendChild(ls); }
+    cg.appendChild(right);
+    // footer
+    var ft=mk('div','foot'); var rm=mk('button','btn ghost','Not a gym day'); rm.type='button'; var armed=false;
+    rm.onclick=function(){ if(!armed){ armed=true; rm.textContent='Tap again to remove this workout'; return; } delete S.gym[k]; save(); closeDay(); };
+    var fd=mk('button','btn','Open this day in Food'); fd.type='button'; fd.onclick=function(){ cur=k; closeDay(); showTab('food'); };
+    ft.appendChild(rm); ft.appendChild(fd); card.appendChild(ft);
+    ov.addEventListener('click',function(e){ if(e.target===ov) closeDay(); });
+    document.body.appendChild(ov); document.addEventListener('keydown',onKey); cb.focus();
+  }
+
+  /* ---------- backup ---------- */
+  var bm=$('bMsg');
+  $('bExp').onclick=function(){ var b=new Blob([JSON.stringify(S)],{type:'application/json'}), a=document.createElement('a'); a.href=URL.createObjectURL(b); a.download='food-and-gym-2027-'+person.id+'-backup.json'; document.body.appendChild(a); a.click(); a.remove(); bm.textContent='Backup downloaded.'; };
+  $('bImp').onclick=function(){ $('bFile').click(); };
+  $('bFile').addEventListener('change',function(e){ var f=e.target.files[0]; if(!f) return; var r=new FileReader(); r.onload=function(){ try{ var o=JSON.parse(r.result); if(!o||typeof o!=='object'||!o.goals||!o.foods||!o.gym) throw 0; S={goals:o.goals,foods:o.foods,gym:o.gym,recent:o.recent||[]}; save(); showTab($('food').hidden?'gym':'food'); bm.textContent='Backup imported.'; }catch(x){ bm.textContent='That file is not a backup from this log.'; } e.target.value=''; }; r.readAsText(f); });
+
+  /* ---------- food lookup ---------- */
+  var G={g:1,oz:28.3495,lb:453.592}, lkResults=[];
+  function usdaKey(){ try{ return localStorage.getItem('ff2027-usda-key')||'DEMO_KEY'; }catch(e){ return 'DEMO_KEY'; } }
+  function parseQ(q){
+    var amt=null, unit=null, t=q;
+    var m=t.match(/(\d+(?:\.\d+)?)\s*(kg|kilograms?|lbs?|pounds?|oz|ounces?|grams?|g)\b/i);
+    if(m){ var u=m[2].toLowerCase(); amt=parseFloat(m[1]); if(u[0]==='k'){ amt*=1000; unit='g'; } else if(u[0]==='l'||u[0]==='p') unit='lb'; else if(u[0]==='o') unit='oz'; else unit='g'; t=t.replace(m[0],' '); }
+    else { var m2=t.match(/\b(oz|ounces?|lbs?|pounds?|grams?)\b/i); if(m2){ var v=m2[1].toLowerCase(); unit=v[0]==='o'?'oz':(v[0]==='l'||v[0]==='p')?'lb':'g'; amt=1; t=t.replace(m2[0],' '); } }
+    return {terms:t.replace(/\s+/g,' ').trim(),amt:amt,unit:unit};
+  }
+  function nut(list,ids,nums){ for(var i=0;i<list.length;i++){ var n=list[i]; if(ids.indexOf(n.nutrientId)>=0||nums.indexOf(String(n.nutrientNumber))>=0) return typeof n.value==='number'?n.value:(typeof n.amount==='number'?n.amount:null); } return null; }
+  function fromUsda(f){
+    var L=f.foodNutrients||[], p=nut(L,[1003],['203']), c=nut(L,[1005],['205']), fa=nut(L,[1004],['204']), k=nut(L,[1008],['208']);
+    if(p==null&&c==null&&fa==null&&k==null) return null; p=p||0; c=c||0; fa=fa||0; if(k==null) k=p*4+c*4+fa*9;
+    var t=f.dataType, q=(t==='Foundation'||t==='SR Legacy')?'Lab analyzed':t==='Survey (FNDDS)'?'USDA prepared food':'USDA';
+    return {name:f.description,sub:f.brandOwner||'',q:q,per:{cal:k,p:p,c:c,f:fa}};
+  }
+  function fromOff(pr){
+    var n=pr.nutriments||{}, k=n['energy-kcal_100g']; if(typeof k!=='number'){ if(typeof n['energy_100g']==='number') k=n['energy_100g']/4.184; else return null; }
+    var name=(pr.product_name||'').trim(); if(!name) return null;
+    return {name:name,sub:(pr.brands||'').split(',')[0]||'',q:'Open Food Facts',per:{cal:k,p:+n['proteins_100g']||0,c:+n['carbohydrates_100g']||0,f:+n['fat_100g']||0}};
+  }
+  function gramsNow(){ var a=parseFloat($('lkN').value); if(!isFinite(a)||a<=0) a=100; return a*G[$('lkU').value]; }
+  function renderLk(){
+    var box=$('lkRes'); box.textContent=''; var g=gramsNow(), amt=parseFloat($('lkN').value)||100, unit=$('lkU').value;
+    lkResults.forEach(function(r){
+      var k=g/100, v={cal:Math.round(r.per.cal*k),p:r1(r.per.p*k),c:r1(r.per.c*k),f:r1(r.per.f*k)};
+      var row=mk('div','lr'), L=mk('div'), n=mk('div','n',r.name); n.appendChild(mk('span','tagq',r.q)); L.appendChild(n);
+      if(r.sub) L.appendChild(mk('div','m',r.sub));
+      L.appendChild(mk('div','m num',v.cal+' kcal · P '+v.p+' · C '+v.c+' · F '+v.f+'  ('+amt+' '+unit+')'));
+      var b=mk('button','btn primary','Add'); b.type='button';
+      b.onclick=function(){ addFood({name:r.name,serv:amt+' '+unit,cal:v.cal,p:v.p,c:v.c,f:v.f,meal:$('aMeal').value}); $('lkMsg').textContent='Added '+r.name+'.'; };
+      row.appendChild(L); row.appendChild(b); box.appendChild(row);
+    });
+  }
+  ['lkN','lkU'].forEach(function(id){ $(id).addEventListener('input',renderLk); });
+  $('lkForm').addEventListener('submit',function(e){
+    e.preventDefault(); var raw=$('lkQ').value.trim(), msg=$('lkMsg'); if(!raw) return;
+    var pq=parseQ(raw), src=$('lkSrc').value, barcode=/^\d{8,14}$/.test(raw.replace(/\s/g,''));
+    if(pq.unit){ $('lkN').value=pq.amt; $('lkU').value=pq.unit; } else if(!$('lkN').value){ $('lkN').value=100; $('lkU').value='g'; }
+    $('lkAmt').hidden=false; msg.className='msg'; msg.textContent='Looking up…'; $('lkRes').textContent=''; $('lkGo').disabled=true;
+    var req;
+    if(barcode){ src='off'; req=fetch('https://world.openfoodfacts.org/api/v2/product/'+raw.replace(/\s/g,'')+'.json?fields=product_name,brands,nutriments').then(function(r){ return r.json(); }).then(function(j){ var x=j&&j.status===1?fromOff(j.product||{}):null; return x?[x]:[]; }); }
+    else if(src==='off'){ req=fetch('https://world.openfoodfacts.org/cgi/search.pl?search_simple=1&action=process&json=1&page_size=15&fields=product_name,brands,nutriments&search_terms='+encodeURIComponent(pq.terms||raw)).then(function(r){ return r.json(); }).then(function(j){ return (j.products||[]).map(fromOff).filter(Boolean).slice(0,10); }); }
+    else { var types=['Foundation','SR Legacy','Survey (FNDDS)'].map(encodeURIComponent).join(',');
+      req=fetch('https://api.nal.usda.gov/fdc/v1/foods/search?pageSize=12&dataType='+types+'&query='+encodeURIComponent(pq.terms||raw)+'&api_key='+encodeURIComponent(usdaKey())).then(function(r){ if(r.status===429||r.status===403) throw new Error('limit'); if(!r.ok) throw new Error('http'); return r.json(); }).then(function(j){ return (j.foods||[]).map(fromUsda).filter(Boolean).slice(0,10); }); }
+    req.then(function(list){ lkResults=list; renderLk(); msg.textContent=list.length?list.length+' results. Check the amount, then tap Add. Results are per the amount shown.':'No matches. Try simpler words, or type it in below.'; })
+      .catch(function(er){ lkResults=[]; renderLk(); msg.className='msg err'; msg.textContent=er&&er.message==='limit'?'The free lookup limit was reached. Add your own free USDA key in Settings, or try again later.':'Could not reach the food database. Check your connection, or type it in below.'; })
+      .then(function(){ $('lkGo').disabled=false; });
+  });
+
+  /* ---------- PIN, theme, settings ---------- */
+  var PIN_PREFIX='ff2027-pin-', THEME_PREFIX='ff2027-theme-', fails=0, lockUntil=0;
+  function getPin(id){ try{ var r=localStorage.getItem(PIN_PREFIX+id); return r?JSON.parse(r):null; }catch(e){ return null; } }
+  function setPinRec(id,rec){ try{ if(rec) localStorage.setItem(PIN_PREFIX+id,JSON.stringify(rec)); else localStorage.removeItem(PIN_PREFIX+id); return true; }catch(e){ return false; } }
+  function hex(buf){ return Array.prototype.map.call(new Uint8Array(buf),function(b){return b.toString(16).padStart(2,'0')}).join(''); }
+  function hashPin(pin,salt,alg){
+    if(alg==='s'){ if(!(window.crypto&&crypto.subtle)) return Promise.reject(new Error('nocrypto')); return crypto.subtle.digest('SHA-256',new TextEncoder().encode(salt+':'+pin)).then(hex); }
+    var h1=5381; var s=salt+':'+pin; for(var r=0;r<20000;r++){ for(var i=0;i<s.length;i++){ h1=((h1*33)^s.charCodeAt(i))>>>0; } }
+    return Promise.resolve(String(h1));
+  }
+  function makeRec(pin){ var salt=Math.random().toString(36).slice(2)+Date.now().toString(36), alg=(window.crypto&&crypto.subtle)?'s':'f'; return hashPin(pin,salt,alg).then(function(hh){ return {salt:salt,alg:alg,hash:hh}; }); }
+  function checkPin(id,pin){ var rec=getPin(id); if(!rec) return Promise.resolve(true); return hashPin(pin,rec.salt,rec.alg).then(function(hh){ return hh===rec.hash; }); }
+  function goodPin(p){ return /^[0-9]{4,6}$/.test(p); }
+  function applyTheme(t){ var r=document.documentElement; if(t==='light'||t==='dark'){ r.setAttribute('data-theme',t); r.style.colorScheme=t; } else { r.removeAttribute('data-theme'); r.style.colorScheme=''; } }
+  function getTheme(id){ try{ return localStorage.getItem(THEME_PREFIX+id)||'system'; }catch(e){ return 'system'; } }
+  function setTheme(id,t){ try{ localStorage.setItem(THEME_PREFIX+id,t); }catch(e){} applyTheme(t); }
+
+  function choose(p){
+    person=p; KEY='ff2027-v1-'+p.id; load(); cur=today(); applyTheme(getTheme(p.id));
+    $('picker').hidden=true; $('app').hidden=false; updateLock(); $('appTitle').textContent=p.name+"'s 2027 Log";
+    document.title=p.name+"'s 2027 Food and Gym Log"; showTab('food'); window.scrollTo(0,0);
+  }
+  function updateLock(){ $('switchP').hidden=!(person&&getPin(person.id)); }
+  function showPicker(){ closeDay(); closeSettings(); person=null; KEY=null; applyTheme('system'); $('app').hidden=true; $('picker').hidden=false; $('pinBox').hidden=true; $('pbtns').hidden=false; document.title='2027 Food and Gym Log'; if(PEOPLE.length===1) tryOpen(PEOPLE[0]); }
+  var pending=null;
+  function tryOpen(p){
+    if(!getPin(p.id)){ choose(p); return; }
+    pending=p; $('pinBack').hidden=PEOPLE.length===1; $('pbtns').hidden=true; $('pinBox').hidden=false; $('pinTitle').textContent='Enter '+p.name+"'s PIN"; $('pinIn').value=''; $('pinMsg').textContent=''; $('pinMsg').className='msg'; $('pinIn').focus();
+  }
+  $('pinBack').onclick=function(){ pending=null; $('pinBox').hidden=true; $('pbtns').hidden=false; };
+  $('pinBox').addEventListener('submit',function(e){
+    e.preventDefault(); var m=$('pinMsg'), now=Date.now();
+    if(now<lockUntil){ m.textContent='Too many tries. Wait '+Math.ceil((lockUntil-now)/1000)+' seconds.'; m.className='msg err'; return; }
+    checkPin(pending.id,$('pinIn').value).then(function(ok){
+      if(ok){ fails=0; var p=pending; pending=null; $('pinBox').hidden=true; $('pbtns').hidden=false; choose(p); }
+      else { fails++; if(fails>=5){ lockUntil=Date.now()+30000; fails=0; m.textContent='Too many tries. Wait 30 seconds.'; } else m.textContent='That PIN is not right.'; m.className='msg err'; $('pinIn').value=''; $('pinIn').focus(); }
+    }).catch(function(){ m.textContent='This browser cannot check the PIN here.'; m.className='msg err'; });
+  });
+  var pb=$('pbtns');
+  PEOPLE.forEach(function(p){ var b=mk('button','pb'); b.type='button'; b.appendChild(mk('div','av',p.name.charAt(0))); b.appendChild(mk('div','nm',p.name)); b.appendChild(mk('div','sb',getPin(p.id)?'PIN protected':'Open '+p.name+"'s journal")); b.onclick=function(){tryOpen(p)}; pb.appendChild(b); });
+  function refreshPickerLabels(){ updateLock(); var bs=pb.querySelectorAll('.pb'); PEOPLE.forEach(function(p,i){ bs[i].querySelector('.sb').textContent=getPin(p.id)?'PIN protected':'Open '+p.name+"'s journal"; }); }
+
+  var sov=null;
+  function closeSettings(){ if(sov){ sov.remove(); sov=null; document.removeEventListener('keydown',sKey); } }
+  function sKey(e){ if(e.key==='Escape') closeSettings(); }
+  function openSettings(){
+    closeSettings(); if(!person) return; var id=person.id;
+    sov=mk('div','ov'); sov.setAttribute('role','dialog'); sov.setAttribute('aria-label','Settings');
+    var card=mk('div','card'); card.style.maxWidth='560px'; sov.appendChild(card);
+    var ch=mk('div','ch'); ch.appendChild(mk('h2',null,'Settings')); var cb=mk('button','btn','Close'); cb.type='button'; cb.onclick=closeSettings; ch.appendChild(cb); card.appendChild(ch);
+    card.appendChild(mk('p','hint',person.name+"'s journal"));
+    // appearance
+    card.appendChild(mk('h3',null,'Appearance')); card.lastChild.style.margin='12px 0 8px';
+    var seg=mk('div','seg'); var cur0=getTheme(id);
+    [['system','System'],['light','Light'],['dark','Dark']].forEach(function(o){ var b=mk('button','btn',o[1]); b.type='button'; b.setAttribute('aria-pressed',cur0===o[0]); b.onclick=function(){ setTheme(id,o[0]); seg.querySelectorAll('button').forEach(function(x){ x.setAttribute('aria-pressed','false'); }); b.setAttribute('aria-pressed','true'); }; seg.appendChild(b); });
+    card.appendChild(seg);
+    // pin
+    var sec=mk('div','sec'); card.appendChild(sec); sec.appendChild(mk('h3',null,'PIN lock')); sec.lastChild.style.marginBottom='6px';
+    function renderPin(){
+      while(sec.childNodes.length>1) sec.removeChild(sec.lastChild);
+      var has=!!getPin(id);
+      sec.appendChild(mk('p','hint',has?'A PIN is on. It is asked each time the site is opened, and when you tap Lock.':'No PIN is set. Anyone who opens the site can open this journal.'));
+      var f=mk('form','f'); f.autocomplete='off'; f.style.marginTop='10px';
+      function pf(idn,label){ var l=mk('label',null,label); l.setAttribute('for',idn); var i=mk('input'); i.type='password'; i.inputMode='numeric'; i.maxLength=6; i.id=idn; i.autocomplete='off'; l.appendChild(i); f.appendChild(l); return i; }
+      var cu=has?pf('sCur','Current PIN'):null, nw=pf('sNew',has?'New PIN (4 to 6 digits)':'PIN (4 to 6 digits)'), cf=pf('sCf','Confirm PIN');
+      var msg=mk('div','msg'); msg.setAttribute('role','status');
+      var row=mk('div'); row.style.cssText='display:flex;gap:8px;flex-wrap:wrap';
+      var go=mk('button','btn primary',has?'Change PIN':'Set PIN'); go.type='submit'; row.appendChild(go);
+      var off=null; if(has){ off=mk('button','btn','Turn PIN off'); off.type='button'; row.appendChild(off); }
+      f.appendChild(row); f.appendChild(msg);
+      function err(t){ msg.textContent=t; msg.className='msg err'; }
+      f.addEventListener('submit',function(e){
+        e.preventDefault();
+        if(!goodPin(nw.value)){ err('Use 4 to 6 digits.'); return; } if(nw.value!==cf.value){ err('The two PINs do not match.'); return; }
+        (has?checkPin(id,cu.value):Promise.resolve(true)).then(function(ok){ if(!ok){ err('Current PIN is not right.'); return; }
+          return makeRec(nw.value).then(function(rec){ if(!setPinRec(id,rec)){ err('Could not save the PIN in this browser.'); return; } refreshPickerLabels(); renderPin(); var m2=sec.querySelector('.hint'); m2.textContent='PIN saved.'; });
+        }).catch(function(){ err('This browser cannot set a PIN here.'); });
+      });
+      if(off) off.onclick=function(){ checkPin(id,cu.value).then(function(ok){ if(!ok){ err('Enter your current PIN to turn it off.'); return; } setPinRec(id,null); refreshPickerLabels(); renderPin(); sec.querySelector('.hint').textContent='PIN is off.'; }).catch(function(){ err('This browser cannot check the PIN here.'); }); };
+      sec.appendChild(f);
+      sec.appendChild(mk('p','hint','This is a light lock for privacy on a shared device. It is not strong security. If you forget the PIN, the only way back in is clearing this site\'s data in the browser, which erases the journal, so keep an exported backup.'));
+      sec.lastChild.style.marginTop='12px';
+    }
+    renderPin();
+    var ks=mk('div','sec'); card.appendChild(ks); ks.appendChild(mk('h3',null,'Food lookup key')); ks.lastChild.style.marginBottom='6px';
+    ks.appendChild(mk('p','hint','Lookups use the USDA database. A shared demo key works but has a low hourly limit. For heavier use, get a free key at fdc.nal.usda.gov/api-key-signup and paste it here. It is saved only in this browser.'));
+    var kf=mk('form','f'); kf.style.marginTop='10px'; var kl=mk('label',null,'USDA API key'); kl.setAttribute('for','sKey'); var ki=mk('input'); ki.id='sKey'; ki.autocomplete='off'; try{ ki.value=localStorage.getItem('ff2027-usda-key')||''; }catch(e){} ki.placeholder='Using the shared demo key'; kl.appendChild(ki); kf.appendChild(kl);
+    var kb=mk('button','btn','Save key'); kb.type='submit'; kf.appendChild(kb); var km=mk('div','msg'); km.setAttribute('role','status'); kf.appendChild(km);
+    kf.addEventListener('submit',function(e){ e.preventDefault(); var v=ki.value.trim(); try{ if(v) localStorage.setItem('ff2027-usda-key',v); else localStorage.removeItem('ff2027-usda-key'); km.textContent=v?'Key saved.':'Back to the shared demo key.'; }catch(x){ km.textContent='Could not save here.'; } });
+    ks.appendChild(kf);
+    sov.addEventListener('click',function(e){ if(e.target===sov) closeSettings(); });
+    document.body.appendChild(sov); document.addEventListener('keydown',sKey); cb.focus();
+  }
+  $('settingsB').onclick=openSettings;
+  $('switchP').onclick=showPicker;
+  if(PEOPLE.length===1) tryOpen(PEOPLE[0]);
+})();
+</script>
+</body></html>
