@@ -205,15 +205,15 @@ details summary{cursor:pointer;font-weight:500;color:var(--muted)}
           <label for="aMeal" style="margin-bottom:14px">Add to meal<select id="aMeal"><option>Breakfast</option><option>Lunch</option><option>Dinner</option><option>Snacks</option></select></label>
           <form id="lkForm" class="f" autocomplete="off" style="margin-bottom:6px">
             <label for="lkQ">Look up a food
-              <input id="lkQ" type="search" placeholder="grilled chicken 6 oz, or a barcode" enterkeyhint="search"></label>
+              <input id="lkQ" type="search" placeholder="chicken 6 oz, rice 1 cup, or a barcode" enterkeyhint="search"></label>
             <div class="f2">
               <label for="lkSrc">Search in<select id="lkSrc"><option value="usda">Everyday foods (USDA)</option><option value="off">Packaged foods and barcodes</option></select></label>
               <div style="display:flex;align-items:flex-end"><button class="btn primary" type="submit" id="lkGo" style="width:100%">Look up</button></div>
             </div>
           </form>
           <div id="lkAmt" class="f2" hidden style="margin:10px 0">
-            <label for="lkN">Amount<input id="lkN" type="number" min="0" step="0.1" inputmode="decimal"></label>
-            <label for="lkU">Unit<select id="lkU"><option value="g">grams</option><option value="oz">ounces</option><option value="lb">pounds</option></select></label>
+            <label for="lkN">Amount<input id="lkN" type="number" min="0" step="any" inputmode="decimal"></label>
+            <label for="lkU">Unit<select id="lkU"><option value="g">grams</option><option value="oz">ounces</option><option value="lb">pounds</option><option value="cup">cups</option></select></label>
           </div>
           <div class="msg" id="lkMsg" role="status"></div>
           <div id="lkRes"></div>
@@ -449,19 +449,43 @@ details summary{cursor:pointer;font-weight:500;color:var(--muted)}
   /* ---------- food lookup ---------- */
   var G={g:1,oz:28.3495,lb:453.592}, lkResults=[];
   function usdaKey(){ try{ return localStorage.getItem('ff2027-usda-key')||'DEMO_KEY'; }catch(e){ return 'DEMO_KEY'; } }
+  // Reads "6 oz", "1/2 lb", "1 1/2 cups", "1½ cups", "a cup of". The amount is removed from the search words.
+  var FR={'¼':'1/4','½':'1/2','¾':'3/4','⅓':'1/3','⅔':'2/3','⅛':'1/8'};
+  function num(t){ if(/^an?$/i.test(t)) return 1; return t.trim().split(/\s+/).reduce(function(a,x){ var y=x.split('/'); return a+(y.length>1?(+y[1]?y[0]/y[1]:0):+x); },0); }
   function parseQ(q){
-    var amt=null, unit=null, t=q;
-    var m=t.match(/(\d+(?:\.\d+)?)\s*(kg|kilograms?|lbs?|pounds?|oz|ounces?|grams?|g)\b/i);
-    if(m){ var u=m[2].toLowerCase(); amt=parseFloat(m[1]); if(u[0]==='k'){ amt*=1000; unit='g'; } else if(u[0]==='l'||u[0]==='p') unit='lb'; else if(u[0]==='o') unit='oz'; else unit='g'; t=t.replace(m[0],' '); }
+    var amt=null, unit=null, t=q.replace(/[¼½¾⅓⅔⅛]/g,function(c){ return ' '+FR[c]; });
+    var m=t.match(/(\d+\s+\d+\/\d+|\d+\/\d+|\d*\.\d+|\d+|\ban?(?=\s+cup\b))\s*(kg|kilograms?|lbs?|pounds?|oz|ounces?|grams?|g|cups?)\b(\s+of\b)?/i);
+    if(m&&num(m[1])>0){ var u=m[2].toLowerCase(); amt=num(m[1]); if(u[0]==='k'){ amt*=1000; unit='g'; } else if(u[0]==='c') unit='cup'; else if(u[0]==='l'||u[0]==='p') unit='lb'; else if(u[0]==='o') unit='oz'; else unit='g'; t=t.replace(m[0],' '); }
     else { var m2=t.match(/\b(oz|ounces?|lbs?|pounds?|grams?)\b/i); if(m2){ var v=m2[1].toLowerCase(); unit=v[0]==='o'?'oz':(v[0]==='l'||v[0]==='p')?'lb':'g'; amt=1; t=t.replace(m2[0],' '); } }
-    return {terms:t.replace(/\s+/g,' ').trim(),amt:amt,unit:unit};
+    return {terms:t.replace(/\s+/g,' ').trim(),amt:amt==null?null:Math.round(amt*100)/100,unit:unit};
+  }
+  // A cup weighs something different for every food, so use the weight USDA lists for that food. Never guess one.
+  function cupOf(f){
+    var best=null, bs=-1;
+    (f.foodMeasures||[]).forEach(function(m){ var t=m.disseminationText||'', g=+m.gramWeight; if(!/^1 cup\b/i.test(t)||!(g>0)) return;
+      var sc=/dry|yield/i.test(t)?0:/^1 cup$/i.test(t)?3:/cooked/i.test(t)?2:1; if(sc>bs){ bs=sc; best={g:g,label:t}; } });
+    return best;
+  }
+  // Put the plainest match first: all search words present, the food itself leading the name, few extra words.
+  function words(t){ return (t.toLowerCase().match(/[a-z0-9%]+/g)||[]).map(function(w){ return w.length>3?w.replace(/ies$/,'y').replace(/oes$/,'o').replace(/([^s])s$/,'$1'):w; }); }
+  function rank(list,q,unit){
+    var qw=words(q);
+    return list.map(function(r,i){
+      var nw=words(r.name), head=words(r.name.split(',')[0]);
+      var plain=words(r.name.replace(/\bNS as to [^,]*|\bNFS\b|\bno added fat\b|\bas ingredient\b|\bcooked\b/gi,' '));
+      var sc=-4*qw.filter(function(w){ return nw.indexOf(w)<0; }).length;
+      sc-=plain.filter(function(w){ return qw.indexOf(w)<0; }).length;
+      if(head.every(function(w){ return qw.indexOf(w)>=0; })) sc+=3;
+      if(unit==='cup'&&!r.cup) sc-=100;
+      return {r:r,sc:sc,i:i};
+    }).sort(function(a,b){ return b.sc-a.sc||a.i-b.i; }).map(function(x){ return x.r; });
   }
   function nut(list,ids,nums){ for(var i=0;i<list.length;i++){ var n=list[i]; if(ids.indexOf(n.nutrientId)>=0||nums.indexOf(String(n.nutrientNumber))>=0) return typeof n.value==='number'?n.value:(typeof n.amount==='number'?n.amount:null); } return null; }
   function fromUsda(f){
     var L=f.foodNutrients||[], p=nut(L,[1003],['203']), c=nut(L,[1005],['205']), fa=nut(L,[1004],['204']), k=nut(L,[1008],['208']);
     if(p==null&&c==null&&fa==null&&k==null) return null; p=p||0; c=c||0; fa=fa||0; if(k==null) k=p*4+c*4+fa*9;
     var t=f.dataType, q=(t==='Foundation'||t==='SR Legacy')?'Lab analyzed':t==='Survey (FNDDS)'?'USDA prepared food':'USDA';
-    return {name:f.description,sub:f.brandOwner||'',q:q,per:{cal:k,p:p,c:c,f:fa}};
+    return {name:f.description,sub:f.brandOwner||'',q:q,cup:cupOf(f),per:{cal:k,p:p,c:c,f:fa}};
   }
   function fromOff(pr){
     var n=pr.nutriments||{}, k=n['energy-kcal_100g']; if(typeof k!=='number'){ if(typeof n['energy_100g']==='number') k=n['energy_100g']/4.184; else return null; }
@@ -469,7 +493,7 @@ details summary{cursor:pointer;font-weight:500;color:var(--muted)}
     return {name:name,sub:(pr.brands||'').split(',')[0]||'',q:'Open Food Facts',per:{cal:k,p:+n['proteins_100g']||0,c:+n['carbohydrates_100g']||0,f:+n['fat_100g']||0}};
   }
   function wait(ms){ return new Promise(function(r){ setTimeout(r,ms); }); }
-  // USDA sometimes rejects a good request at random (400/5xx). Retry a few times before giving up. A rate limit is not retried.
+  // USDA rejects roughly half of good requests at random (a fast 400). Retry quickly, several times, before giving up. A rate limit is not retried.
   function fetchRetry(url,tries,onRetry){
     function go(i){
       return fetch(url).then(function(r){
@@ -479,21 +503,25 @@ details summary{cursor:pointer;font-weight:500;color:var(--muted)}
       }).catch(function(er){
         if(er&&er.message==='limit'||i>=tries) throw er;
         if(onRetry) onRetry(i);
-        return wait(700*i).then(function(){ return go(i+1); });
+        return wait(Math.min(300*i,1200)).then(function(){ return go(i+1); });
       });
     }
     return go(1);
   }
-  function gramsNow(){ var a=parseFloat($('lkN').value); if(!isFinite(a)||a<=0) a=100; return a*G[$('lkU').value]; }
+  function amtNow(){ var a=parseFloat($('lkN').value); return isFinite(a)&&a>0?a:($('lkU').value==='g'?100:1); }
   function renderLk(){
-    var box=$('lkRes'); box.textContent=''; var g=gramsNow(), amt=parseFloat($('lkN').value)||100, unit=$('lkU').value;
+    var box=$('lkRes'); box.textContent=''; var amt=amtNow(), unit=$('lkU').value, serv=amt+' '+(unit==='cup'&&amt>1?'cups':unit);
     lkResults.forEach(function(r){
-      var k=g/100, v={cal:Math.round(r.per.cal*k),p:r1(r.per.p*k),c:r1(r.per.c*k),f:r1(r.per.f*k)};
       var row=mk('div','lr'), L=mk('div'), n=mk('div','n',r.name); n.appendChild(mk('span','tagq',r.q)); L.appendChild(n);
       if(r.sub) L.appendChild(mk('div','m',r.sub));
-      L.appendChild(mk('div','m num',v.cal+' kcal · P '+v.p+' · C '+v.c+' · F '+v.f+'  ('+amt+' '+unit+')'));
       var b=mk('button','btn primary','Add'); b.type='button';
-      b.onclick=function(){ addFood({name:r.name,serv:amt+' '+unit,cal:v.cal,p:v.p,c:v.c,f:v.f,meal:$('aMeal').value}); $('lkMsg').textContent='Added '+r.name+'.'; };
+      if(unit==='cup'&&!r.cup){ L.appendChild(mk('div','m','No cup weight listed for this food. Switch to grams or ounces.')); b.disabled=true; }
+      else {
+        var k=amt*(unit==='cup'?r.cup.g:G[unit])/100, v={cal:Math.round(r.per.cal*k),p:r1(r.per.p*k),c:r1(r.per.c*k),f:r1(r.per.f*k)};
+        L.appendChild(mk('div','m num',v.cal+' kcal · P '+v.p+' · C '+v.c+' · F '+v.f+'  ('+serv+')'));
+        if(unit==='cup') L.appendChild(mk('div','m num',r.cup.label+' = '+r1(r.cup.g)+' g'));
+        b.onclick=function(){ addFood({name:r.name,serv:serv,cal:v.cal,p:v.p,c:v.c,f:v.f,meal:$('aMeal').value}); $('lkMsg').textContent='Added '+r.name+'.'; };
+      }
       row.appendChild(L); row.appendChild(b); box.appendChild(row);
     });
   }
@@ -501,16 +529,16 @@ details summary{cursor:pointer;font-weight:500;color:var(--muted)}
   $('lkForm').addEventListener('submit',function(e){
     e.preventDefault(); var raw=$('lkQ').value.trim(), msg=$('lkMsg'); if(!raw) return;
     var pq=parseQ(raw), src=$('lkSrc').value, barcode=/^\d{8,14}$/.test(raw.replace(/\s/g,''));
-    if(pq.unit){ $('lkN').value=pq.amt; $('lkU').value=pq.unit; } else if(!$('lkN').value){ $('lkN').value=100; $('lkU').value='g'; }
+    if(pq.unit){ $('lkN').value=pq.amt; $('lkU').value=pq.unit; } else { $('lkN').value=100; $('lkU').value='g'; }
     $('lkAmt').hidden=false; msg.className='msg'; msg.textContent='Looking up…'; $('lkRes').textContent=''; $('lkGo').disabled=true;
     var req;
     if(barcode){ src='off'; req=fetch('https://world.openfoodfacts.org/api/v2/product/'+raw.replace(/\s/g,'')+'.json?fields=product_name,brands,nutriments').then(function(r){ return r.json(); }).then(function(j){ var x=j&&j.status===1?fromOff(j.product||{}):null; return x?[x]:[]; }); }
-    else if(src==='off'){ req=fetch('https://world.openfoodfacts.org/cgi/search.pl?search_simple=1&action=process&json=1&page_size=15&fields=product_name,brands,nutriments&search_terms='+encodeURIComponent(pq.terms||raw)).then(function(r){ return r.json(); }).then(function(j){ return (j.products||[]).map(fromOff).filter(Boolean).slice(0,10); }); }
+    else if(src==='off'){ req=fetchRetry('https://world.openfoodfacts.org/cgi/search.pl?search_simple=1&action=process&json=1&page_size=15&fields=product_name,brands,nutriments&search_terms='+encodeURIComponent(pq.terms||raw),5,function(n){ msg.textContent='The food database is slow. Trying again ('+n+' of 4)…'; }).then(function(j){ return (j.products||[]).map(fromOff).filter(Boolean).slice(0,10); }); }
     else { var types=['Foundation','SR Legacy','Survey (FNDDS)'].map(function(t){ return encodeURIComponent(t).replace(/\(/g,'%28').replace(/\)/g,'%29'); }).join(',');
-      var url='https://api.nal.usda.gov/fdc/v1/foods/search?pageSize=12&dataType='+types+'&query='+encodeURIComponent(pq.terms||raw)+'&api_key='+encodeURIComponent(usdaKey());
-      req=fetchRetry(url,3,function(n){ msg.textContent='The food database is slow. Trying again ('+n+' of 3)…'; }).then(function(j){ return (j.foods||[]).map(fromUsda).filter(Boolean).slice(0,10); }); }
+      var url='https://api.nal.usda.gov/fdc/v1/foods/search?pageSize=50&dataType='+types+'&query='+encodeURIComponent(pq.terms||raw)+'&api_key='+encodeURIComponent(usdaKey());
+      req=fetchRetry(url,7,function(n){ msg.textContent='The food database is slow. Trying again ('+n+' of 6)…'; }).then(function(j){ return rank((j.foods||[]).map(fromUsda).filter(Boolean),pq.terms||raw,pq.unit).slice(0,10); }); }
     req.then(function(list){ lkResults=list; renderLk(); msg.textContent=list.length?list.length+' results. Check the amount, then tap Add. Results are per the amount shown.':'No matches. Try simpler words, or type it in below.'; })
-      .catch(function(er){ lkResults=[]; renderLk(); msg.className='msg err'; msg.textContent=er&&er.message==='limit'?'The free lookup limit was reached. Add your own free USDA key in Settings, or try again later.':'The food database did not answer after a few tries. Tap Look up again in a moment, or type it in below.'; })
+      .catch(function(er){ lkResults=[]; renderLk(); msg.className='msg err'; msg.textContent=er&&er.message==='limit'&&src==='off'?'The packaged food database is busy. Try again in a minute.':er&&er.message==='limit'?'The free lookup limit was reached. Add your own free USDA key in Settings, or try again later.':'The food database did not answer after a few tries. Tap Look up again in a moment, or type it in below.'; })
       .then(function(){ $('lkGo').disabled=false; });
   });
 
